@@ -1,0 +1,30 @@
+site_name: eutopia-context
+site_description: Keeping a conversation inside the window — pressure measurement and compaction.
+repo_url: https://github.com/Astra-Lab-Group/eutopia-context
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/brightness-7, name: Switch to dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/brightness-4, name: Switch to light mode}
+  features: [navigation.sections, navigation.top, content.code.copy]
+
+nav:
+  - Pressure: index.md
+  - 压力: pressure.md
+  - 压缩: compaction.md
+  - 后端: backends.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - tables
+  - toc: {permalink: true}
+
+strict: true
