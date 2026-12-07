@@ -4,9 +4,9 @@ Two components, and the compaction backends they offer.
 
 | Component | Contract |
 |:--|:--|
-| `eutopia-token-meter` | [Pressure](pressure.md) |
-| `eutopia-compaction` | [Compaction](compaction.md) |
-| backends | [Backends](backends.md) |
+| `eutopia-token-meter` | [Pressure](reference/pressure.md) |
+| `eutopia-compaction` | [Compaction](reference/compaction.md) |
+| backends | [Backends](reference/backends.md) |
 
 **Compaction acts on the surface, never on the record.** The record keeps every message; the
 surface stops showing the replaced range, and a replay reproduces the same surface.
@@ -24,9 +24,9 @@ The design this implements is [Eutopia's architecture](https://github.com/Astra-
 
 | 组件 | 契约 |
 |:--|:--|
-| `eutopia-token-meter` | [压力](pressure.md) |
-| `eutopia-compaction` | [压缩](compaction.md) |
-| 后端 | [后端](backends.md) |
+| `eutopia-token-meter` | [压力](reference/pressure.md) |
+| `eutopia-compaction` | [压缩](reference/compaction.md) |
+| 后端 | [后端](reference/backends.md) |
 
 **压缩作用于表面，永不作用于记录。** 记录保留每一条消息；表面不再显示被替换的范围，而重放
 复现同一个表面。
