@@ -31,9 +31,9 @@ can read it, whether it depends on one model. A deployment chooses with that in 
 
 | Document | States |
 |:--|:--|
-| [Pressure](docs/pressure.md) | What the meter measures, and the three numbers it reports |
-| [Compaction](docs/compaction.md) | The contract: what a backend must produce, and how a range is replaced |
-| [Backends](docs/backends.md) | `basic` and `lcm`: what each produces, and what each costs |
+| [Pressure](docs/reference/pressure.md) | What the meter measures, and the three numbers it reports |
+| [Compaction](docs/reference/compaction.md) | The contract: what a backend must produce, and how a range is replaced |
+| [Backends](docs/reference/backends.md) | `basic` and `lcm`: what each produces, and what each costs |
 
 ## Ground
 
@@ -82,9 +82,9 @@ AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
 | 文档 | 陈述什么 |
 |:--|:--|
-| [压力](docs/pressure.md#中文) | 度量器测什么，以及它报告的三个数 |
-| [压缩](docs/compaction.md#中文) | 契约：后端必须产出什么，以及一段范围如何被替换 |
-| [后端](docs/backends.md#中文) | `basic` 与 `lcm`：各自产出什么，代价是什么 |
+| [压力](docs/reference/pressure.md#中文) | 度量器测什么，以及它报告的三个数 |
+| [压缩](docs/reference/compaction.md#中文) | 契约：后端必须产出什么，以及一段范围如何被替换 |
+| [后端](docs/reference/backends.md#中文) | `basic` 与 `lcm`：各自产出什么，代价是什么 |
 
 ## 依据
 

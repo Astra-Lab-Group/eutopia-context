@@ -14,10 +14,15 @@ theme:
   features: [navigation.sections, navigation.top, content.code.copy]
 
 nav:
-  - Pressure: index.md
-  - 压力: pressure.md
-  - 压缩: compaction.md
-  - 后端: backends.md
+  - Home:
+      - English: index.md
+  - Reference:
+      - Compaction: reference/compaction.md
+      - Compaction (中文): reference/compaction.zh.md
+      - Pressure: reference/pressure.md
+      - Pressure (中文): reference/pressure.zh.md
+      - Backends: reference/backends.md
+      - Backends (中文): reference/backends.zh.md
 
 markdown_extensions:
   - admonition

@@ -1,0 +1,29 @@
+# Bilingual-pair consistency record for backends.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Backends
+  en: 4183883fc91229b9
+  zh: e3b0c44298fc1c14
+/2/2:  # Backends › Scope
+  en: 6c83a9c5be5b95c4
+  zh: ed1df0775201fed7
+/3/3:  # Backends › The two, side by side
+  en: 58637792bb71ac3a
+  zh: fe488d8c54b72b51
+/4/4:  # Backends › `basic` — a model-written summary
+  en: f44ed96965aa5249
+  zh: 032a8153d5f37dfe
+/5/5:  # Backends › `basic` with a different template
+  en: 3ecadc7c0d159951
+  zh: 8dd40fa952723de8
+/6/6:  # Backends › `lcm` — a deterministic digest
+  en: d55ba390dffd4c78
+  zh: 1efaa549c08ebb9f
+/7/7:  # Backends › Choosing
+  en: a30f566f2a761d2b
+  zh: 56ad241ead9c1ca9
+/8/8:  # Backends › What these backends guarantee
+  en: 9550925a18b2af5a
+  zh: e4267056693c0fe9
