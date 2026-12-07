@@ -1,0 +1,338 @@
+;;; The context contract, as executable assertions.
+;;;
+;;; Every test here is written from a clause of the documents in docs/reference/. The
+;;; implementation is expected to satisfy them; a failing test means the implementation
+;;; departs from the contract, not that the test is wrong.
+;;;
+;;; The suite is written before the implementation exists, which is the point: it states
+;;; what an implementation must do, in the terms the contract uses.
+;;;
+;;; Run: guix shell guile -- guile -L src test/invariants.scm
+;;; Exits non-zero if any assertion fails.
+
+(use-modules (srfi srfi-1)
+             (ice-9 format))
+
+;;; The modules under test. An implementation provides them.
+(use-modules (eutopia compaction)
+             (eutopia token-meter))
+
+;;; ---------------------------------------------------------------------------
+;;; Harness
+;;; ---------------------------------------------------------------------------
+
+(define passed 0)
+(define failed 0)
+
+(define (check name thunk)
+  (let ((result (catch #t thunk (lambda (key . args) (cons 'error (cons key args))))))
+    (cond ((eq? result #t)
+           (set! passed (+ passed 1))
+           (format #t "ok   ~a~%" name))
+          (else
+           (set! failed (+ failed 1))
+           (format #t "FAIL ~a~%" name)
+           (unless (eq? result #f)
+             (format #t "     ~a~%" result))))))
+
+(define-syntax check-that
+  (syntax-rules ()
+    ((_ name expr) (check name (lambda () expr)))))
+
+;;; A session with a known surface. Each test builds its own.
+
+(define (session-with n-messages)
+  (let ((s (make-test-session)))
+    (do ((i 0 (+ i 1))) ((= i n-messages))
+      (session-append! s (test-reply i)))
+    s))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 1 — A compaction appends a compact entry.
+;;;
+;;; compaction.md §What compaction does: "Compaction replaces a range of the surface
+;;; with one summary, and records both."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a compaction appends a compact entry naming summary and range"
+  (let* ((s (session-with 20))
+         (before (length (session-entries s)))
+         (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)))
+    (and (> (length (session-entries s)) before)
+         (equal? (compaction-result-shadowed result) (range-of 4 10))
+         (string? (compaction-result-summary result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 2 — The record keeps every message.
+;;;
+;;; compaction.md §What compaction does: "A caller that inspects the record afterwards
+;;; finds the originals."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the record keeps the messages the range held"
+  (let* ((s (session-with 20))
+         (original (session-entries s)))
+    (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)
+    (every (lambda (entry) (member entry (session-entries s))) original)))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 3 — The surface shows the summary in place.
+;;;
+;;; compaction.md §What compaction does: "the surface stops showing the range."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the surface shows the summary where the range was"
+  (let* ((s (session-with 20))
+         (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
+         (surface (session-surface s)))
+    (and (not (any (lambda (m) (equal? m (test-reply 5))) surface))
+         (member (compaction-result-summary result) surface))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 4 — The trigger is recorded, not interpreted.
+;;;
+;;; compaction.md §The call: "The trigger is recorded and not acted on."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the trigger is recorded without being acted on"
+  (let* ((s (session-with 20))
+         (result (compact! s (range-of 4 10) #:trigger 'manual #:target 2000)))
+    (equal? (compaction-result-trigger result) 'manual)))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 5 — The caller chooses the range.
+;;;
+;;; compaction.md §The call: "A compaction that selected its own range would be a
+;;; policy in a mechanism."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the component compresses the range it is given"
+  (let* ((s (session-with 20))
+         (given (range-of 7 12))
+         (result (compact! s given #:trigger 'pressure #:target 2000)))
+    (equal? (compaction-result-shadowed result) given)))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 6 — The most recent range is not compacted.
+;;;
+;;; compaction.md §The call: "The caller must not select the most recent range. That
+;;; rule belongs to Session, which keeps the newest range out of a compaction so a
+;;; task that is still running never loses what it just did."
+;;;
+;;; The component does not enforce the rule — a caller that breaks it gets what it
+;;; asked for. The assertion is that the rule is stated where a caller reads it, and
+;;; that the component does not silently refuse: two deployments that both honour it
+;;; differ in how, not in whether.
+;;; ---------------------------------------------------------------------------
+
+(check-that "the newest range can be compacted if a caller asks for it"
+  (let* ((s (session-with 10))
+         (newest (range-of 8 10))
+         (result (compact! s newest #:trigger 'pressure #:target 2000)))
+    (equal? (compaction-result-shadowed result) newest)))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 7 — A summary is context blocks.
+;;;
+;;; compaction.md §What a backend must produce: "It replaces messages, so it is a
+;;; message."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a summary is context blocks, not a bare string"
+  (let* ((s (session-with 20))
+         (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)))
+    (context-blocks? (compaction-result-summary result))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 8 — Every backend's summary carries one marker.
+;;;
+;;; compaction.md §What a backend must produce: "A consumer that had to know which
+;;; backend wrote a summary could not recognize condensed history after a clone."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a summary carries the shared marker"
+  (let* ((s (session-with 20))
+         (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
+         (marker (summary-marker (compaction-result-summary result))))
+    (and (string? marker)
+         (string=? marker compaction-summary-marker))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 9 — A replay reproduces the same surface.
+;;;
+;;; compaction.md §What a backend must produce: "A replay through the same backend
+;;; reproduces the same surface."
+;;; ---------------------------------------------------------------------------
+
+(check-that "replaying the record reproduces the same surface"
+  (let* ((s (session-with 20))
+         (_ (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
+         (first-surface (session-surface s))
+         (rebuilt (replay (session-entries s))))
+    (equal? first-surface (session-surface rebuilt))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 10 — A failed compaction changes nothing.
+;;;
+;;; compaction.md §Failure: "A failed compaction leaves the surface unchanged."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a failed compaction leaves the surface unchanged"
+  (let* ((s (session-with 20))
+         (before (session-surface s))
+         (failing (failing-backend))
+         (result (compact! s (range-of 4 10) #:trigger 'pressure
+                           #:target 2000 #:backend failing)))
+    (and (compaction-failed? result)
+         (equal? before (session-surface s))
+         (not (any compact-entry? (session-entries s))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 11 — A summary larger than the range is refused.
+;;;
+;;; compaction.md §Failure: "A compaction that grows the surface has made the problem
+;;; worse."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a summary larger than its range is refused"
+  (let* ((s (session-with 20))
+         (before (session-surface s))
+         (growing (growing-backend))
+         (result (compact! s (range-of 4 10) #:trigger 'pressure
+                           #:target 2000 #:backend growing)))
+    (and (compaction-failed? result)
+         (equal? before (session-surface s)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 12 — A backend declares its output's properties.
+;;;
+;;; compaction.md §The three declarations: "A deployment that needs recoverability
+;;; reads `lossless`; one that needs a human to review reads `auditable`."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a backend declares lossless, auditable and model-dependent"
+  (let ((declaration (backend-declaration (default-backend))))
+    (and (boolean? (declaration-lossless declaration))
+         (boolean? (declaration-auditable declaration))
+         (boolean? (declaration-model-dependent declaration)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 13 — Deciding when is not this component's.
+;;;
+;;; compaction.md §What this component does not do: "Deciding when to compact —
+;;; The caller."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the component does not decide when to compact"
+  (let ((s (session-with 20)))
+    ;; No threshold is consulted: compressing twice in a row with the same range
+    ;; succeeds both times, because nothing here watches pressure.
+    (and (compaction-result? (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
+         (compaction-result? (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 14 — A pressure reading carries three numbers.
+;;;
+;;; pressure.md §What a pressure reading contains: "(surface-tokens …) (window …)
+;;; (fraction …) (next-request-estimate …)"
+;;; ---------------------------------------------------------------------------
+
+(check-that "a pressure reading carries surface size, window and a fraction"
+  (let* ((s (session-with 50))
+         (reading (pressure s)))
+    (and (exact-integer? (pressure-surface-tokens reading))
+         (exact-positive-integer? (pressure-window reading))
+         (real? (pressure-fraction reading)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 15 — The fraction is derived, never stored.
+;;;
+;;; pressure.md §What a pressure reading contains: "A stored ratio goes stale the
+;;; moment either side changes."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the fraction follows the numbers it is computed from"
+  (let* ((s (session-with 50))
+         (first (pressure s))
+         (size (pressure-surface-tokens first))
+         (window (pressure-window first)))
+    (session-append! s (test-reply 99))
+    (let ((second (pressure s)))
+      (and (not (= (pressure-surface-tokens second) size))
+           (inexact->exact
+            (round (* 1000 (/ (pressure-fraction second)
+                              (/ (pressure-surface-tokens second)
+                                 (pressure-window second)))))
+           (= 1000 (round (/ (pressure-fraction second)
+                             (/ (pressure-surface-tokens second)
+                                (pressure-window second)))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 16 — The estimate is computed before the call.
+;;;
+;;; pressure.md §Estimation: "Cost is estimated before the call; it is not inferred
+;;; afterwards."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the estimate exists before a call is made"
+  (let* ((s (session-with 10))
+         (reading (pressure s)))
+    (exact-positive-integer? (pressure-next-request-estimate reading))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 17 — Reported usage corrects the estimate.
+;;;
+;;; pressure.md §Estimation: "Every completed call reports what it actually used, and
+;;; that corrects the estimate."
+;;; ---------------------------------------------------------------------------
+
+(check-that "reported usage corrects the estimate"
+  (let* ((s (session-with 10))
+         (before (pressure-next-request-estimate (pressure s))))
+    (record-usage! s 5000)
+    (let ((after (pressure-next-request-estimate (pressure s))))
+      (not (= before after)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 18 — The estimate is not a tokeniser.
+;;;
+;;; pressure.md §Estimation: "The estimate is a character-based approximation,
+;;; corrected by usage."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the estimate is a character-based approximation"
+  (let* ((s (session-with 10))
+         (reading (pressure s))
+         (surface-chars (surface-character-count s)))
+    ;; Within a factor of four of the character count: an approximation, not a count.
+    (< (pressure-next-request-estimate reading)
+       (* 4 (max surface-chars 1)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 19 — The window is configuration.
+;;;
+;;; pressure.md §What this component does not do: "A model's limit is a fact about the
+;;; deployment's provider, and a constant in code would be wrong for the next model."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the window comes from configuration, not from a constant"
+  (let* ((s (session-with 1))
+         (configured (pressure-window (pressure s #:window 123456))))
+    (= configured 123456)))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 20 — A reading carries no recommendation.
+;;;
+;;; pressure.md §What this component does not do: "Whether 0.71 is urgent is a policy
+;;; question; the meter reports the number and stops."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a reading carries no recommendation"
+  (let ((fields (pressure-fields (pressure (session-with 10)))))
+    (not (any (lambda (f) (memq f '(urgent should-compact recommend action)))
+              fields))))
+
+;;; ---------------------------------------------------------------------------
+
+(format #t "~%~a passed, ~a failed~%" passed failed)
+(exit (if (zero? failed) 0 1))
