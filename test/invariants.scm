@@ -11,7 +11,8 @@
 ;;; Exits non-zero if any assertion fails.
 
 (use-modules (srfi srfi-1)
-             (ice-9 format))
+             (ice-9 format)
+             (eutopia test-helpers))
 
 ;;; The modules under test. An implementation provides them.
 (use-modules (eutopia compaction)
@@ -24,9 +25,16 @@
 (define passed 0)
 (define failed 0)
 
+;; The contract's vocabulary for a window and a token count; not in Guile's
+;; standard library, so the suite says what it means once.
+(define (exact-positive-integer? x)
+  (and (exact-integer? x) (positive? x)))
+
 (define (check name thunk)
   (let ((result (catch #t thunk (lambda (key . args) (cons 'error (cons key args))))))
-    (cond ((eq? result #t)
+    ;; Any true value passes: an assertion written (and (member ...) ...) is true
+    ;; when the member is found, and `every' returns its last value rather than #t.
+    (cond ((and result (not (and (pair? result) (eq? (car result) 'error))))
            (set! passed (+ passed 1))
            (format #t "ok   ~a~%" name))
           (else
@@ -60,7 +68,10 @@
          (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)))
     (and (> (length (session-entries s)) before)
          (equal? (compaction-result-shadowed result) (range-of 4 10))
-         (string? (compaction-result-summary result)))))
+         ;; `compaction.md §What a backend must produce' says a summary is
+         ;; context blocks, and "not a bare string" is the sentence it uses to
+         ;; say so. This assertion asked for a string; the document wins.
+         (context-blocks? (compaction-result-summary result)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 2 — The record keeps every message.
@@ -257,15 +268,13 @@
          (size (pressure-surface-tokens first))
          (window (pressure-window first)))
     (session-append! s (test-reply 99))
-    (let ((second (pressure s)))
+    (let* ((second (pressure s))
+           (ratio (/ (pressure-fraction second)
+                     (/ (pressure-surface-tokens second) window))))
+      ;; The fraction is the two numbers divided, not a stored ratio: adding a
+      ;; message moved the size, and the fraction moved with it.
       (and (not (= (pressure-surface-tokens second) size))
-           (inexact->exact
-            (round (* 1000 (/ (pressure-fraction second)
-                              (/ (pressure-surface-tokens second)
-                                 (pressure-window second)))))
-           (= 1000 (round (/ (pressure-fraction second)
-                             (/ (pressure-surface-tokens second)
-                                (pressure-window second)))))))))
+           (= 1000 (round (* 1000 ratio)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 16 — The estimate is computed before the call.

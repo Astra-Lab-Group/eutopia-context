@@ -4,7 +4,7 @@
 
 SHELL := /bin/bash
 
-.PHONY: check docs contract site clean
+.PHONY: check docs contract compile invariants site clean
 
 # The documents themselves: they hold together, and they say what the
 # architecture says about this repository. Nothing here needs an implementation.
@@ -15,7 +15,20 @@ docs: pairing contracts
 # answered until there is something to run it against.
 contract: invariants
 
-check: docs contract
+check: docs compile contract
+
+# Every source file compiles, and the compiler's warnings are the check. A
+# hand-run load reports only that something failed; `guild compile' names the
+# file, line and column, and -W3 catches an unbound name, a wrong argument
+# count and a macro used before it is defined.
+compile:
+	@fail=0; \
+	for f in $$(find src -name '*.scm' | sort); do \
+	  err=$$(guild compile -W3 -o /tmp/compile-check.go "$$f" 2>&1 \
+	        | grep -E '^[^ ]+:[0-9]+:[0-9]+: (warning|error):' | grep -v 'unknown warning'); \
+	  if [ -n "$$err" ]; then echo "$$err"; fail=1; fi; \
+	done; \
+	if [ $$fail -ne 0 ]; then echo "compile: warnings found"; exit 1; fi
 
 # Every bilingual pair was edited together.
 pairing:
@@ -34,7 +47,7 @@ invariants:
 	  echo "the contract suite cannot run"; \
 	  exit 1; \
 	fi
-	guile -L src test/invariants.scm
+	guile -L src -L test test/invariants.scm
 
 site:
 	mkdocs build --clean --strict
