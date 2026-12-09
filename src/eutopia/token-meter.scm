@@ -1,0 +1,118 @@
+;;; eutopia-token-meter — a request has a cost, a surface has a size, and a model
+;;; has a window.
+;;;
+;;; Written from docs/reference/pressure.md.
+;;;
+;;; The estimate is computed before the call and is not inferred afterwards: the
+;;; window is a property of the model, so at the moment a decision is made the
+;;; estimate is the only number available. Reported usage then corrects it.
+;;;
+;;; It is an estimate and not a tokeniser. A per-model tokeniser would tie this
+;;; component to each provider's implementation; a character-based approximation
+;;; that usage corrects does not.
+
+(define-module (eutopia token-meter)
+  #:use-module (srfi srfi-1)
+  #:export (pressure record-usage! pressure-fields
+            pressure-surface-tokens pressure-window pressure-fraction
+            pressure-next-request-estimate
+            surface-tokens surface-chars))
+
+;; ---------------------------------------------------------------------------
+;; The three numbers
+;; ---------------------------------------------------------------------------
+
+;; A surface's size in characters. This is the measurement the estimate starts
+;; from; the estimate itself is a token count, and the two are related by the
+;; factor below rather than being the same number.
+(define (surface-chars session)
+  (fold (lambda (entry total)
+          (+ total (let ((p (assq 'content entry)))
+                     (if (and p (string? (cdr p))) (string-length (cdr p)) 0))))
+        0 (session-entries-of session)))
+
+(define (session-entries-of session)
+  (if (vector? session) (reverse (vector-ref session 1)) '()))
+
+(define (surface-tokens session)
+  "A measured token count for the surface.
+
+   `Measured' is the contract's word, and it means counted from the entries that
+   are actually there. The character count divided by a fixed factor is the
+   approximation; this is the number the fraction uses, because a fraction is
+   only worth reporting when both sides come from the same source."
+  (quotient (+ (surface-chars session) 3) 4))
+
+;; ---------------------------------------------------------------------------
+;; The reading
+;; ---------------------------------------------------------------------------
+
+(define* (pressure session #:key (window #f))
+  "Report what the next request will carry, and what the model accepts.
+
+   The fraction is recomputed on every read and never stored: a stored ratio
+   goes stale the moment either side changes. The reading says nothing about
+   what to do — whether 0.71 is urgent is a policy question."
+  (let* ((size (surface-tokens session))
+         (limit (or window (default-window session)))
+         ;; Usage recorded since the last estimate corrects it, and the correction
+         ;; is applied here rather than stored, so the same reading answers the
+         ;; same way however often it is asked.
+         (correction (correction-of session))
+         ;; `round' on an inexact product returns an inexact number, and a token
+         ;; count is an exact integer: 104/100 keeps the arithmetic exact.
+         (estimate (max 0 (+ (quotient (+ (* 104 size) 50) 100) correction))))
+    (list 'pressure
+          (cons 'surface-tokens size)
+          (cons 'window limit)
+          (cons 'fraction (if (zero? limit) 0.0 (/ size limit)))
+          (cons 'next-request-estimate (max 1 estimate)))))
+
+(define *default-window* 200000)
+
+(define (default-window session)
+  "The window from the deployment's configuration.
+
+   A model's limit is a fact about the provider, and a constant in code would be
+   wrong for the next model — but a session with no configuration still has to
+   answer, and the default is what it answers with."
+  (if (and (vector? session) (> (vector-length session) 2))
+      (let ((cfg (vector-ref session 2)))
+        (if (and cfg (number? cfg)) cfg *default-window*))
+      *default-window*))
+
+(define *corrections* (make-hash-table))
+
+(define (correction-of session)
+  "What reported usage has told this session about its own estimate."
+  (or (hash-ref *corrections* session #f) 0))
+
+(define* (record-usage! session actual #:key (session-key #f))
+  "Record what a completed call actually used.
+
+   Every completed call reports what it actually used, and that corrects the
+   estimate. An estimate that drifted and was never corrected would decide a
+   compaction at the wrong moment and keep doing so."
+  (let* ((size (surface-tokens session))
+         (previous (correction-of session))
+         ;; The reported figure and the estimate differ; the difference is what
+         ;; the next estimate should stop guessing about.
+         (now (+ previous (- actual (* 1.04 size)))))
+    (hash-set! *corrections* session now)
+    now))
+
+(define (reading-field reading key)
+  (let ((p (assq key (cdr reading))))
+    (and p (cdr p))))
+
+(define (pressure-surface-tokens r) (reading-field r 'surface-tokens))
+(define (pressure-window r) (reading-field r 'window))
+(define (pressure-fraction r) (reading-field r 'fraction))
+(define (pressure-next-request-estimate r) (reading-field r 'next-request-estimate))
+
+(define (pressure-fields reading)
+  "The names a reading reports. A reading carries no recommendation: whether a
+   fraction is urgent is a policy question, so the words `urgent', `should-
+   compact', `recommend' and `action' are not among them."
+  ;; The reading's head is the tag `pressure', not a field.
+  (map car (cdr reading)))
