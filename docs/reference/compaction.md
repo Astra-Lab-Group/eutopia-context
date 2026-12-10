@@ -36,7 +36,7 @@ the record afterwards finds the originals.
 (compaction-compact
   (session s)
   (range '(start . end))     ; surface positions
-  (trigger 'pressure)        ; pressure | manual | explicit
+  (trigger 'pressure)        ; pressure | overflow | manual | explicit
   (target 20000))            ; the summary's budget, in tokens
 ;; =>
 (compaction-result
@@ -50,6 +50,13 @@ the record afterwards finds the originals.
 | `range` | The surface positions to replace |
 | `trigger` | Why this call happened — recorded, not interpreted |
 | `target` | The size the summary should aim for |
+
+| Trigger | Meaning |
+|:--|:--|
+| `pressure` | The projection reached the compaction threshold |
+| `overflow` | The provider refused a request for exceeding the context window |
+| `manual` | A person asked for it |
+| `explicit` | A caller named the range and asked for it |
 
 **The trigger is recorded and not acted on.** A backend may summarize differently under
 confirmed overflow than under ordinary pressure, and that choice is the backend's. What the

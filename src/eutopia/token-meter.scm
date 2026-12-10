@@ -15,8 +15,9 @@
   #:use-module (srfi srfi-1)
   #:export (pressure record-usage! pressure-fields
             pressure-surface-tokens pressure-window pressure-fraction
+            pressure-positions
             pressure-next-request-estimate
-            surface-tokens surface-chars))
+            surface-tokens surface-chars surface-position-tokens))
 
 ;; ---------------------------------------------------------------------------
 ;; The three numbers
@@ -43,18 +44,40 @@
    only worth reporting when both sides come from the same source."
   (quotient (+ (surface-chars session) 3) 4))
 
+;; pressure.md §What a pressure reading contains: "`positions` is a measurement, in
+;; surface order. It is what a caller needs to choose which range to replace, and it
+;; carries no recommendation."
+;;
+;; One number per entry, in the order the meter reads them. A position costs at least
+;; one token: an entry the model is shown costs something even when it carries no text
+;; of its own, and a zero here would make a range look free.
+(define (surface-position-tokens session)
+  "The cost of each surface position, in surface order."
+  (map (lambda (entry)
+         (let ((chars (let ((p (assq 'content entry)))
+                        (if (and p (string? (cdr p))) (string-length (cdr p)) 0))))
+           (max 1 (quotient (+ chars 3) 4))))
+       (session-entries-of session)))
+
 ;; ---------------------------------------------------------------------------
 ;; The reading
 ;; ---------------------------------------------------------------------------
 
-(define* (pressure session #:key (window #f))
+(define* (pressure session #:key window)
   "Report what the next request will carry, and what the model accepts.
 
-   The fraction is recomputed on every read and never stored: a stored ratio
-   goes stale the moment either side changes. The reading says nothing about
-   what to do — whether 0.71 is urgent is a policy question."
+   WINDOW is an argument and not a value this component holds: a model's limit is
+   deployment data, the caller states it, and no reading is produced without one.
+   The fraction is recomputed on every read and never stored: a stored ratio goes
+   stale the moment either side changes. The reading says nothing about what to do
+   — whether 0.71 is urgent is a policy question.
+
+   A zero, a negative and a non-integer window produce no reading; this reports
+   one of those rather than measuring against a limit that is not there."
+  (unless (and (exact-integer? window) (positive? window))
+    (error "token-meter: the window is a positive integer" window))
   (let* ((size (surface-tokens session))
-         (limit (or window (default-window session)))
+         (limit window)
          ;; Usage recorded since the last estimate corrects it, and the correction
          ;; is applied here rather than stored, so the same reading answers the
          ;; same way however often it is asked.
@@ -66,20 +89,8 @@
           (cons 'surface-tokens size)
           (cons 'window limit)
           (cons 'fraction (if (zero? limit) 0.0 (/ size limit)))
+          (cons 'positions (surface-position-tokens session))
           (cons 'next-request-estimate (max 1 estimate)))))
-
-(define *default-window* 200000)
-
-(define (default-window session)
-  "The window from the deployment's configuration.
-
-   A model's limit is a fact about the provider, and a constant in code would be
-   wrong for the next model — but a session with no configuration still has to
-   answer, and the default is what it answers with."
-  (if (and (vector? session) (> (vector-length session) 2))
-      (let ((cfg (vector-ref session 2)))
-        (if (and cfg (number? cfg)) cfg *default-window*))
-      *default-window*))
 
 (define *corrections* (make-hash-table))
 
@@ -108,6 +119,7 @@
 (define (pressure-surface-tokens r) (reading-field r 'surface-tokens))
 (define (pressure-window r) (reading-field r 'window))
 (define (pressure-fraction r) (reading-field r 'fraction))
+(define (pressure-positions r) (reading-field r 'positions))
 (define (pressure-next-request-estimate r) (reading-field r 'next-request-estimate))
 
 (define (pressure-fields reading)

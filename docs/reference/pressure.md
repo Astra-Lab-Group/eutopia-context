@@ -41,14 +41,27 @@ provider's implementation. The estimate is a character-based approximation, corr
 ## What a pressure reading contains
 
 ```scheme
-(token-meter-pressure (session s))
+(token-meter-pressure (session s) (window 1048576))
 ;; =>
 (pressure
   (surface-tokens 142000)     ; measured
-  (window 200000)             ; the model's limit
+  (window 1048576)            ; what the caller declared
   (fraction 0.71)             ; recomputed on read
+  (positions (620 480 910 …)) ; the cost of each surface position, in order
   (next-request-estimate 152000))
 ```
+
+**The window is an argument, not a value this component holds.** A model's limit is
+deployment data: the caller states it, the meter measures against it, and no reading is
+produced without one. The meter does not read a window out of the session and does not
+supply a default for a caller that omitted it.
+
+**The window is a positive integer.** Zero, a negative and a non-integer window produce no
+reading.
+
+**`positions` is a measurement, in surface order.** It is what a caller needs to choose
+which range to replace, and it carries no recommendation: which positions to keep is the
+caller's decision, not the meter's.
 
 **The fraction is derived, never stored.** A stored ratio goes stale the moment either side
 changes.
@@ -61,9 +74,11 @@ meter reports the number and stops.
 | Not the meter's | Whose |
 |:--|:--|
 | Deciding that a compaction is due | The caller — an agent loop, or a command |
+| Choosing which range to replace | The caller — an agent loop, or a command |
 | Replacing a range of the surface | `eutopia-compaction` |
 | Choosing a compaction backend | `config` |
 | Mapping a model name to its window | A `config` value: the window is deployment data |
+| Supplying a window the caller omitted | The caller — an agent loop, or a command |
 
 **The window is a configuration value, not a constant.** A model's limit is a fact about the
 deployment's provider, and a constant in code would be wrong for the next model.
