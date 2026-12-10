@@ -2,6 +2,21 @@
 
 English | [中文](compaction.zh.md)
 
+`eutopia-compaction` is a component. Its shape — the four exports, the service read by key,
+state owned by the instance — is the component contract in the core repository, under
+Assembly, §What a component is.
+
+## The service
+
+**The component publishes the key `eutopia-compaction`.**
+
+| Operation | Answers |
+|:--|:--|
+| `compact!` | Replaces a surface range with a summary |
+| `replay` | Applies the record again, so the same surface follows from it |
+
+**Compaction holds no instance state: the record is the caller's, and the rule is the same for every load.**
+
 ## Scope
 
 This document fixes `eutopia-compaction`: the operation a backend performs, the record and result

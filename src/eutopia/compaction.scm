@@ -8,10 +8,14 @@
 ;;; every message it replaced.
 
 (define-module (eutopia compaction)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (eutopia session)
-  #:export (compact! replay compaction-summary-marker
+  #:export (
+            component-provides component-version
+            compaction-effect-body compaction-service service-ref
+            compact! replay compaction-summary-marker
             compaction-result? compaction-failed? compaction-result-summary
             compaction-result-shadowed compaction-result-trigger
             compact-entry?
@@ -257,3 +261,29 @@
            (session-append session entry)))
      entries)
     session))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-compaction))
+(define (component-version) "0.1.0")
+
+(define (service-ref service key)
+  "The operation KEY of SERVICE; one it does not carry is an error at the call site."
+  (let ((p (assq key (cdr service))))
+    (if p (cdr p) (error "eutopia-compaction: the service has no" key))))
+
+(define (compaction-service)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'compact! compact!)
+        (cons 'replay replay)
+        (cons 'result-summary compaction-result-summary)
+        (cons 'result-shadowed compaction-result-shadowed)
+        (cons 'result-trigger compaction-result-trigger)))
+
+(define (compaction-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-compaction (compaction-service)))
+
