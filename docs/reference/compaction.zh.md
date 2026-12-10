@@ -32,7 +32,7 @@ sequenceDiagram
 (compaction-compact
   (session s)
   (range '(start . end))     ; 表面位置
-  (trigger 'pressure)        ; pressure | manual | explicit
+  (trigger 'pressure)        ; pressure | overflow | manual | explicit
   (target 20000))            ; 摘要的预算，按 token
 ;; =>
 (compaction-result
@@ -46,6 +46,13 @@ sequenceDiagram
 | `range` | 要被替换的表面位置 |
 | `trigger` | 这次调用为何发生——被记录，不被解释 |
 | `target` | 摘要应当瞄准的大小 |
+
+| trigger | 含义 |
+|:--|:--|
+| `pressure` | 投影达到了压缩阈值 |
+| `overflow` | 提供者因超出上下文窗口而拒绝了一次请求 |
+| `manual` | 有人要求了它 |
+| `explicit` | 调用者指定了范围并要求了它 |
 
 **trigger 被记录，不被据以行动。** 后端在确认溢出时与在普通压力下可以有不同的摘要方式，而这个
 选择属于后端。组件保证的是：那个理由被写下来。

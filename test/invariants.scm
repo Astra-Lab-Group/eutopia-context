@@ -250,7 +250,7 @@
 
 (check-that "a pressure reading carries surface size, window and a fraction"
   (let* ((s (session-with 50))
-         (reading (pressure s)))
+         (reading (pressure s #:window 1048576)))
     (and (exact-integer? (pressure-surface-tokens reading))
          (exact-positive-integer? (pressure-window reading))
          (real? (pressure-fraction reading)))))
@@ -264,11 +264,11 @@
 
 (check-that "the fraction follows the numbers it is computed from"
   (let* ((s (session-with 50))
-         (first (pressure s))
+         (first (pressure s #:window 1048576))
          (size (pressure-surface-tokens first))
          (window (pressure-window first)))
     (session-append! s (test-reply 99))
-    (let* ((second (pressure s))
+    (let* ((second (pressure s #:window 1048576))
            (ratio (/ (pressure-fraction second)
                      (/ (pressure-surface-tokens second) window))))
       ;; The fraction is the two numbers divided, not a stored ratio: adding a
@@ -285,7 +285,7 @@
 
 (check-that "the estimate exists before a call is made"
   (let* ((s (session-with 10))
-         (reading (pressure s)))
+         (reading (pressure s #:window 1048576)))
     (exact-positive-integer? (pressure-next-request-estimate reading))))
 
 ;;; ---------------------------------------------------------------------------
@@ -297,9 +297,9 @@
 
 (check-that "reported usage corrects the estimate"
   (let* ((s (session-with 10))
-         (before (pressure-next-request-estimate (pressure s))))
+         (before (pressure-next-request-estimate (pressure s #:window 1048576))))
     (record-usage! s 5000)
-    (let ((after (pressure-next-request-estimate (pressure s))))
+    (let ((after (pressure-next-request-estimate (pressure s #:window 1048576))))
       (not (= before after)))))
 
 ;;; ---------------------------------------------------------------------------
@@ -311,7 +311,7 @@
 
 (check-that "the estimate is a character-based approximation"
   (let* ((s (session-with 10))
-         (reading (pressure s))
+         (reading (pressure s #:window 1048576))
          (surface-chars (surface-character-count s)))
     ;; Within a factor of four of the character count: an approximation, not a count.
     (< (pressure-next-request-estimate reading)
@@ -337,11 +337,74 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a reading carries no recommendation"
-  (let ((fields (pressure-fields (pressure (session-with 10)))))
+  (let ((fields (pressure-fields (pressure (session-with 10) #:window 1048576))))
     (not (any (lambda (f) (memq f '(urgent should-compact recommend action)))
               fields))))
 
 ;;; ---------------------------------------------------------------------------
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 18 — The window is an argument, not a value this component holds.
+;;;
+;;; pressure.md §What a pressure reading contains: "The window is an argument, not a
+;;; value this component holds... The meter does not read a window out of the session
+;;; and does not supply a default for a caller that omitted it."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a reading without a window is not produced"
+  (let ((s (session-with 10)))
+    (catch #t
+      (lambda () (pressure s) #f)
+      (lambda (key . args) #t))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 19 — A window that is not a positive integer produces no reading.
+;;;
+;;; pressure.md: "Zero, a negative and a non-integer window produce no reading."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a window that is not a positive integer produces no reading"
+  (let ((s (session-with 10)))
+    (every (lambda (w)
+             (catch #t
+               (lambda () (pressure s #:window w) #f)
+               (lambda (key . args) #t)))
+           '(0 -1 1.5))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 20 — The reading carries the cost of each surface position.
+;;;
+;;; pressure.md §What a pressure reading contains: "positions | The cost of each
+;;; surface position, in order... It is what a caller needs to choose which range to
+;;; replace, and it carries no recommendation."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the reading carries the cost of each surface position, in order"
+  (let* ((s (session-with 10))
+         (reading (pressure s #:window 1048576))
+         (positions (pressure-positions reading)))
+    (and (list? positions)
+         (= (length positions) (length (session-entries s)))
+         (every exact-positive-integer? positions)
+         ;; Measured, in surface order: appending an entry adds one position.
+         (begin
+           (session-append! s (test-reply 99))
+           (= (+ 1 (length positions))
+              (length (pressure-positions (pressure s #:window 1048576))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 21 — Overflow is a trigger.
+;;;
+;;; compaction.md §The call: "trigger | pressure | overflow | manual | explicit", and
+;;; "A backend may summarize differently under confirmed overflow than under ordinary
+;;; pressure."
+;;; ---------------------------------------------------------------------------
+
+(check-that "overflow is a recorded trigger"
+  (let* ((s (session-with 20))
+         (result (compact! s (range-of 4 10) #:trigger 'overflow #:target 2000)))
+    (and (compaction-result? result)
+         (eq? (compaction-result-trigger result) 'overflow))))
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
