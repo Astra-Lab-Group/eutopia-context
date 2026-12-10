@@ -15,7 +15,8 @@
              (eutopia test-helpers))
 
 ;;; The modules under test. An implementation provides them.
-(use-modules (eutopia compaction)
+(use-modules (eutopia cordis)
+             (eutopia compaction)
              (eutopia token-meter))
 
 ;;; ---------------------------------------------------------------------------
@@ -297,9 +298,13 @@
 
 (check-that "reported usage corrects the estimate"
   (let* ((s (session-with 10))
-         (before (pressure-next-request-estimate (pressure s #:window 1048576))))
-    (record-usage! s 5000)
-    (let ((after (pressure-next-request-estimate (pressure s #:window 1048576))))
+         ;; A meter owns the corrections; its own table is what record-usage! writes.
+         (meter (meter-make))
+         (before (pressure-next-request-estimate
+                  (pressure s #:window 1048576 #:meter meter))))
+    (record-usage! s 5000 #:meter meter)
+    (let ((after (pressure-next-request-estimate
+                  (pressure s #:window 1048576 #:meter meter))))
       (not (= before after)))))
 
 ;;; ---------------------------------------------------------------------------
@@ -405,6 +410,53 @@
          (result (compact! s (range-of 4 10) #:trigger 'overflow #:target 2000)))
     (and (compaction-result? result)
          (eq? (compaction-result-trigger result) 'overflow))))
+
+
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 22 — The meter is a component.
+;;;
+;;; assembly.md §Resolution: a module states the components it provides, and resolution
+;;; checks the name it was given appears there. assembly.md §The split: assembly turns
+;;; resolved rows into running components through `eutopia-cordis`.
+;;; ---------------------------------------------------------------------------
+
+(check-that "the meter states the component it provides, and the version it is"
+  (and (equal? (component-provides) '(eutopia-token-meter))
+       (string? (component-version))
+       (string=? (component-version) "0.1.0")))
+
+(check-that "the meter loads into a context, and a consumer reads it through the context"
+  (let* ((ctx (root-context))
+         (def (component 'eutopia-token-meter '() meter-effect-body))
+         (unload (ctx-use ctx def '())))
+    (and (procedure? unload)
+         ;; What the component provides is reachable by key from the context, and it is
+         ;; the same service the module builds.
+         (let ((service (ctx-ref ctx 'eutopia-token-meter)))
+           (and service
+                (procedure? (service-ref service 'pressure))
+                (procedure? (service-ref service 'record-usage!))))
+         (begin (unload) #t))))
+
+(check-that "a second load keeps its own correction state, not the first one's"
+  (let* ((root (root-context))
+         (def (component 'eutopia-token-meter '() meter-effect-body))
+         ;; Two sibling contexts, so each load is a separate instance with its own key.
+         (ctx-a (ctx-child root))
+         (ctx-b (ctx-child root))
+         (s (session-with 10))
+         (unload-a (ctx-use ctx-a def '()))
+         (unload-b (ctx-use ctx-b def '()))
+         (svc-a (ctx-ref ctx-a 'eutopia-token-meter))
+         (svc-b (ctx-ref ctx-b 'eutopia-token-meter)))
+    (and (not (eq? svc-a svc-b))
+         ;; Recording through one leaves the other's estimate uncorrected.
+         (let ((before-b ((service-ref svc-b 'correction-of) s)))
+           ((service-ref svc-a 'record-usage!) s 5000)
+           (and (= before-b ((service-ref svc-b 'correction-of) s))
+                (not (= before-b ((service-ref svc-a 'correction-of) s)))))
+         (begin (unload-a) (unload-b) #t))))
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))

@@ -8,6 +8,30 @@ This document fixes `eutopia-token-meter`: what it measures, what it reports, an
 not decide. It does not define compaction — that is [Compaction](compaction.md) — and it does not
 choose when a compaction runs.
 
+The component's shape — what a component module exports, how its service is read, and why a
+consumer does not import it — is in [Assembly](../reference/assembly.md) in the core
+repository. This document states only what this component's service carries.
+
+## The service
+
+**The meter publishes the key `eutopia-token-meter`.** A consumer reads it from the context
+and asks it for an operation by name.
+
+| Operation | Answers |
+|:--|:--|
+| `pressure` | A reading for a session, against a stated window |
+| `record-usage!` | Records what a completed call actually used, correcting the estimate |
+| `correction-of` | The correction this meter holds for a session |
+| `surface-tokens` | The measured size of a surface |
+| `surface-position-tokens` | The cost of each surface position, in order |
+| `pressure-fields` | The names a reading carries |
+| `pressure-positions` | The positions field of a reading |
+| `pressure-fraction` | The fraction field of a reading |
+
+**A meter instance owns its corrections.** The corrections are created by the effect body and
+closed over by the service, so two loads of this component correct their own estimates. There
+is no module-level table: a meter loaded twice would otherwise be one meter wearing two names.
+
 ## Three numbers
 
 **A request has a cost, a surface has a size, and a model has a window.**
