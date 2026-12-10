@@ -16,14 +16,13 @@
   #:use-module (ice-9 optargs)
   #:use-module (eutopia cordis)
   #:use-module (eutopia session)
-  #:export (pressure record-usage! pressure-fields
-            pressure-surface-tokens pressure-window pressure-fraction
-            pressure-positions
-            pressure-next-request-estimate
-            surface-tokens surface-chars surface-position-tokens
-            ;; what this module provides as a component
-            component-provides component-version
-            meter-make meter-service service-ref meter-effect-body))
+  ;; The component contract: what this module provides, the version it is, the effect
+  ;; body the kernel calls, and the service a consumer reads from the context.
+  #:export (component-provides component-version
+            meter-effect-body meter-service
+            ;; A service is read by operation name; this is the reader, and it is part of
+            ;; the contract because every consumer needs it.
+            service-ref))
 
 ;; ---------------------------------------------------------------------------
 ;; The three numbers
@@ -175,10 +174,14 @@
                 (record-usage! session actual #:session-key session-key #:meter meter)))
         (cons 'correction-of (lambda (session) (correction-of session meter)))
         (cons 'surface-tokens surface-tokens)
+        (cons 'surface-chars surface-chars)
         (cons 'surface-position-tokens surface-position-tokens)
         (cons 'pressure-fields pressure-fields)
+        (cons 'pressure-surface-tokens pressure-surface-tokens)
+        (cons 'pressure-window pressure-window)
         (cons 'pressure-positions pressure-positions)
-        (cons 'pressure-fraction pressure-fraction)))
+        (cons 'pressure-fraction pressure-fraction)
+        (cons 'pressure-next-request-estimate pressure-next-request-estimate)))
 
 (define (meter-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`.

@@ -9,8 +9,8 @@ not decide. It does not define compaction — that is [Compaction](compaction.md
 choose when a compaction runs.
 
 `eutopia-token-meter` is a component. Its shape — the four exports, the service read by key,
-state owned by the instance — is the component contract in
-[Assembly](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/reference/assembly.md).
+state owned by the instance — is the component contract in the core repository, under
+Assembly, §What a component is.
 
 ## The service
 

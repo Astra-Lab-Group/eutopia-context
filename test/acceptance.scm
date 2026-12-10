@@ -15,8 +15,13 @@
              (eutopia session-projection)
              (eutopia llm)
              (eutopia agent-loop)
+             (eutopia cordis)
              (eutopia token-meter)
              (eutopia compaction))
+
+(define (meter-op meter name)
+  "The operation NAME of METER's service."
+  (service-ref meter name))
 
 (define passed 0)
 (define failed 0)
@@ -94,8 +99,18 @@
          (agent-entry (list 'agent (list 'id 'e2e) (list 'session record)))
          (provider (scripted-provider
                     (list (call-of "g1") (call-of "g2") (call-of "g3"))))
+         ;; The meter is read the way a consumer reads it: from a context, by key.
+         (meter-ctx (root-context))
          (compaction (compaction-of
-                      (lambda (record window) (pressure record #:window window))
+                      (begin
+                        (ctx-use meter-ctx
+                                 (component 'eutopia-token-meter '() meter-effect-body)
+                                 '())
+                        (let ((svc (ctx-ref meter-ctx 'eutopia-token-meter)))
+                          ;; `measure` is (record window) => reading; the service's
+                          ;; `pressure` takes the window by keyword.
+                          (lambda (record window)
+                            ((meter-op svc 'pressure) record #:window window))))
                       (lambda (record range trigger target)
                         (compact! record range
                                   #:trigger trigger #:target target)))))
