@@ -16,6 +16,7 @@
              (eutopia llm)
              (eutopia agent-loop)
              (eutopia cordis)
+             (eutopia service)
              (eutopia token-meter)
              (eutopia compaction))
 

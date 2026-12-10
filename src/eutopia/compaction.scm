@@ -8,13 +8,14 @@
 ;;; every message it replaced.
 
 (define-module (eutopia compaction)
+  #:use-module (eutopia service)
   #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (eutopia session)
   #:export (
             component-provides component-version
-            compaction-effect-body compaction-service service-ref
+            compaction-effect-body compaction-service
             compact! replay compaction-summary-marker
             compaction-result? compaction-failed? compaction-result-summary
             compaction-result-shadowed compaction-result-trigger
@@ -268,11 +269,6 @@
 
 (define (component-provides) '(eutopia-compaction))
 (define (component-version) "0.1.0")
-
-(define (service-ref service key)
-  "The operation KEY of SERVICE; one it does not carry is an error at the call site."
-  (let ((p (assq key (cdr service))))
-    (if p (cdr p) (error "eutopia-compaction: the service has no" key))))
 
 (define (compaction-service)
   "What a consumer of this component may call."
