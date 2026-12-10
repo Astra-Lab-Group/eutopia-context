@@ -23,9 +23,16 @@ sequenceDiagram
     C->>K: compact this range, because <trigger>
     K->>B: summarize these messages
     B-->>K: a summary
-    K->>S: append compact entry (summary, covered range)
+    K->>S: append summary entry
+    K->>S: append compact entry (covered range)
     S-->>K: the surface now shows the summary in place of the range
 ```
+
+**The summary is an entry of its own, and the compact entry is the bookkeeping that says
+which positions it replaced.** Session defines both: `session.md` lists the summary as an
+input to the projection, so a summary that lived only inside the compact entry would be
+a message nothing could show. The compact entry carries the range, and the projection
+reads that to know what not to show.
 
 **The record keeps every message; the surface stops showing the range.** A caller that inspects
 the record afterwards finds the originals.

@@ -10,6 +10,7 @@
 (define-module (eutopia compaction)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
+  #:use-module (eutopia session)
   #:export (compact! replay compaction-summary-marker
             compaction-result? compaction-failed? compaction-result-summary
             compaction-result-shadowed compaction-result-trigger
@@ -129,24 +130,17 @@
 ;; The call
 ;; ---------------------------------------------------------------------------
 
-(define (session-entries-of session)
-  (if (vector? session) (reverse (vector-ref session 1)) '()))
-
-(define (session-append-raw! session entry)
-  (vector-set! session 1 (cons entry (vector-ref session 1)))
-  entry)
+;; The session is the core's: `compaction.md` states that the surface this component acts
+;; on is Session's, and `session.md` defines a record as appended entries with an
+;; identifier, a time, a kind and a content. Nothing here reads or writes a second shape.
 
 (define (positions-in range)
   "The surface positions a range names, inclusive."
   (let ((start (car range)) (end (cdr range)))
     (iota (+ 1 (- end start)) start)))
 
-(define (entry-content entry)
-  (let ((p (assq 'content entry)))
-    (and p (cdr p))))
-
 (define (entry-chars entry)
-  (let ((c (entry-content entry)))
+  (let ((c (entry-content-of entry)))
     (if (string? c) (string-length c) 0)))
 
 (define (make-result status . args)
@@ -185,7 +179,7 @@
          (target (karg args #:target 2000))
          (backend (or (karg args #:backend #f) (default-backend)))
          (positions (positions-in range))
-         (entries (session-entries-of session))
+         (entries (session-entries session))
          (indexed (map cons (iota (length entries) 1) entries))
          (covered (filter (lambda (pair) (memv (car pair) positions)) indexed))
          (chars-before (fold + 0 (map (lambda (p) (entry-chars (cdr p))) covered)))
@@ -194,7 +188,7 @@
          ;; position it holds, so a digest can name a back-reference.
          (units (map (lambda (p)
                        (list (cons 'position (car p))
-                             (cons 'kind (let ((k (assq 'kind (cdr p)))) (and k (cdr k))))
+                             (cons 'kind (entry-kind-of (cdr p)))
                              (cons 'tokens (round (/ (entry-chars (cdr p)) 4)))))
                      covered))
          (outcome (catch #t (lambda () (summarize units target))
@@ -207,12 +201,21 @@
      ((> chars-after chars-before)
       (make-result 'failed #:trigger trigger #:reason 'summary-larger-than-range))
      (else
-      (session-append-raw!
+      ;; session.md §Record entries: "A `compact` entry, plus the summary as an entry."
+      ;; The summary is a message the model is shown, so it is written as its own entry
+      ;; and takes the range's positions; the compact entry is the bookkeeping that says
+      ;; which positions those were.
+      (session-append
        session
-       (list (cons 'kind 'compact)
-             (cons 'summary summary)
-             (cons 'shadowed range)
-             (cons 'trigger trigger)))
+       (session-entry (kind 'summary)
+                      (content summary)
+                      (producer 'model)))
+      (session-append
+       session
+       (session-entry (kind 'compact)
+                      (content (list (cons 'shadowed range)
+                                     (cons 'trigger trigger)))
+                      (producer 'system)))
       (make-result 'ok
                    #:summary summary
                    #:shadowed range
@@ -225,35 +228,32 @@
 ;; ---------------------------------------------------------------------------
 
 (define (compact-entry? entry)
-  (and (pair? entry) (eq? (cdr (assq 'kind entry)) 'compact)))
+  (and (entry? entry) (eq? (entry-kind-of entry) 'compact)))
 
 (define (make-session)
-  (vector 'test-session '()))
+  (session-open))
 
 (define (replay entries)
   "Apply the record again, so what the model saw can be produced from the record
    alone. The record holds the summary and the range; applying the rule again
-   yields the same surface."
-  (let ((session (make-session))
-        (shadowed '()))
+   yields the same surface.
+
+   A summary is an ordinary entry and is carried over as one. The compact entry
+   is rebuilt from the range it names, because that range is what the projection
+   reads to know what not to show."
+  (let ((session (make-session)))
     ;; Oldest first, so a later compaction sees what an earlier one left.
     (for-each
      (lambda (entry)
        (if (compact-entry? entry)
-           (let* ((range (cdr (assq 'shadowed entry)))
-                  (summary (cdr (assq 'summary entry)))
-                  (positions (positions-in range)))
-             (set! shadowed (append positions shadowed))
-             (session-append-raw!
+           (let* ((fields (entry-content-of entry))
+                  (range (assq-ref fields 'shadowed)))
+             (session-append
               session
-              (list (cons 'id (format #f "compact-~a" (car range)))
-                    (cons 'kind 'compact)
-                    ;; The shadowed range travels with the rebuilt entry: it is
-                    ;; what the projection reads to know what not to show.
-                    (cons 'shadowed range)
-                    (cons 'summary summary)
-                    (cons 'content (summary-text summary))
-                    (cons 'position (car range)))))
-           (session-append-raw! session entry)))
+              (session-entry (kind 'compact)
+                             (content (list (cons 'shadowed range)
+                                            (cons 'trigger (assq-ref fields 'trigger))))
+                             (producer 'system))))
+           (session-append session entry)))
      entries)
     session))
