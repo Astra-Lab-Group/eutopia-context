@@ -6,8 +6,7 @@
 [压缩](compaction.md)——它也不选择何时运行一次压缩。
 
 `eutopia-token-meter` 是一个组件。它的形状——四个导出、按键读取的服务、属于实例的状态——是
-[装配](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/reference/assembly.zh.md)
-里的组件契约。
+核心仓库里装配文档的 §组件是什么 一节的组件契约。
 
 #### 服务
 
