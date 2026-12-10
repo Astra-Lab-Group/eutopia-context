@@ -13,6 +13,7 @@
 
 (define-module (eutopia token-meter)
   #:use-module (srfi srfi-1)
+  #:use-module (eutopia session)
   #:export (pressure record-usage! pressure-fields
             pressure-surface-tokens pressure-window pressure-fraction
             pressure-positions
@@ -28,12 +29,9 @@
 ;; factor below rather than being the same number.
 (define (surface-chars session)
   (fold (lambda (entry total)
-          (+ total (let ((p (assq 'content entry)))
-                     (if (and p (string? (cdr p))) (string-length (cdr p)) 0))))
-        0 (session-entries-of session)))
-
-(define (session-entries-of session)
-  (if (vector? session) (reverse (vector-ref session 1)) '()))
+          (+ total (let ((c (entry-content-of entry)))
+                     (if (string? c) (string-length c) 0))))
+        0 (session-entries session)))
 
 (define (surface-tokens session)
   "A measured token count for the surface.
@@ -54,10 +52,10 @@
 (define (surface-position-tokens session)
   "The cost of each surface position, in surface order."
   (map (lambda (entry)
-         (let ((chars (let ((p (assq 'content entry)))
-                        (if (and p (string? (cdr p))) (string-length (cdr p)) 0))))
+         (let ((chars (let ((c (entry-content-of entry)))
+                        (if (string? c) (string-length c) 0))))
            (max 1 (quotient (+ chars 3) 4))))
-       (session-entries-of session)))
+       (session-entries session)))
 
 ;; ---------------------------------------------------------------------------
 ;; The reading
