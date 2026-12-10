@@ -542,5 +542,32 @@
                             acc))
                       acc)))))))
 
+
+;;; ---------------------------------------------------------------------------
+;;; The component contract, checked for every component this repository ships.
+;;;
+;;; assembly.md §What a component is: a module exports what it provides, the version it is,
+;;; its effect body and its service, plus the reader a consumer uses. An operation reached
+;;; by calling the module is a second interface.
+;;; ---------------------------------------------------------------------------
+
+(define (module-export-list name)
+  "The names the module called NAME exports."
+  (let ((iface (resolve-interface name)) (out '()))
+    (module-for-each (lambda (sym var) (set! out (cons sym out))) iface)
+    out))
+
+(define (component-contract-holds? module)
+  (let ((iface (module-export-list module)))
+    (and (if (memq 'component-provides iface) #t #f)
+         (if (memq 'component-version iface) #t #f)
+         (if (memq 'service-ref iface) #t #f))))
+
+(check-that "eutopia-compaction exports the component contract"
+  (component-contract-holds? '(eutopia compaction)))
+
+(check-that "eutopia-token-meter exports the component contract"
+  (component-contract-holds? '(eutopia token-meter)))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
