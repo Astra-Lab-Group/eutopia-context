@@ -49,7 +49,7 @@ invariants:
 	fi
 	# eutopia-context builds against `eutopia` (PLAN, repository order): the session it
 	# reads and writes is the core's, so the core's source has to be on the path.
-	guile -L src -L test -L ../eutopia/src test/invariants.scm
+	guile -L src -L test -L ../eutopia/src -L ../eutopia-cordis/src test/invariants.scm
 
 # The release's own gate, run here because it needs this repository's meter and
 # compactor alongside the core's loop. PLAN.md §0.1.0 asks for a task that grows
@@ -68,7 +68,7 @@ acceptance:
 # Guile caches compiled modules beside their source and will happily run a stale
 # `.go` whose source no longer matches it.
 	rm -f test/acceptance.scm.go
-	guile -L src -L test -L ../eutopia/src test/acceptance.scm
+	guile -L src -L test -L ../eutopia/src -L ../eutopia-cordis/src test/acceptance.scm
 
 site:
 	mkdocs build --clean --strict
