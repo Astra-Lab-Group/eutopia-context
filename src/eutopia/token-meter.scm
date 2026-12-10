@@ -12,17 +12,16 @@
 ;;; that usage corrects does not.
 
 (define-module (eutopia token-meter)
+  #:use-module (eutopia service)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 optargs)
   #:use-module (eutopia cordis)
   #:use-module (eutopia session)
   ;; The component contract: what this module provides, the version it is, the effect
-  ;; body the kernel calls, and the service a consumer reads from the context.
+  ;; body the kernel calls, and the service a consumer reads from the context. The reader
+  ;; a consumer uses is (eutopia service), stated once for every component.
   #:export (component-provides component-version
-            meter-effect-body meter-service
-            ;; A service is read by operation name; this is the reader, and it is part of
-            ;; the contract because every consumer needs it.
-            service-ref))
+            meter-effect-body meter-service))
 
 ;; ---------------------------------------------------------------------------
 ;; The three numbers
@@ -156,12 +155,6 @@
 (define (component-version)
   "The version this module is."
   "0.1.0")
-
-(define (service-ref service key)
-  "A service is a keyed set of procedures. A missing key is an error rather than #f:
-   asking for something a component does not offer is a mistake at the call site."
-  (let ((p (assq key (cdr service))))
-    (if p (cdr p) (error "token-meter: the service has no" key))))
 
 (define (meter-service meter)
   "What a consumer of this component may call."
