@@ -15,7 +15,9 @@
              (eutopia test-helpers))
 
 ;;; The modules under test. An implementation provides them.
-(use-modules (eutopia compaction)
+(use-modules (eutopia cordis)
+             (eutopia service)
+             (eutopia compaction)
              (eutopia token-meter))
 
 ;;; ---------------------------------------------------------------------------
@@ -29,6 +31,19 @@
 ;; standard library, so the suite says what it means once.
 (define (exact-positive-integer? x)
   (and (exact-integer? x) (positive? x)))
+
+;; The meter is a component, so a test reads it the way a consumer does: from a context.
+;; One context per test, so a correction recorded by one test cannot reach another.
+(define (meter-op meter name)
+  "The operation NAME of METER's service."
+  (service-ref meter name))
+
+(define (a-meter)
+  "A loaded meter, and the operations a consumer reads from it."
+  (let* ((ctx (root-context))
+         (def (component 'eutopia-token-meter '() meter-effect-body)))
+    (ctx-use ctx def '())
+    (ctx-ref ctx 'eutopia-token-meter)))
 
 (define (check name thunk)
   (let ((result (catch #t thunk (lambda (key . args) (cons 'error (cons key args))))))
@@ -63,7 +78,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a compaction appends a compact entry naming summary and range"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (before (length (session-entries s)))
          (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)))
     (and (> (length (session-entries s)) before)
@@ -81,7 +97,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the record keeps the messages the range held"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (original (session-entries s)))
     (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)
     (every (lambda (entry) (member entry (session-entries s))) original)))
@@ -93,7 +110,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the surface shows the summary where the range was"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
          (surface (session-surface s)))
     (and (not (any (lambda (m) (equal? m (test-reply 5))) surface))
@@ -106,7 +124,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the trigger is recorded without being acted on"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (result (compact! s (range-of 4 10) #:trigger 'manual #:target 2000)))
     (equal? (compaction-result-trigger result) 'manual)))
 
@@ -118,7 +137,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the component compresses the range it is given"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (given (range-of 7 12))
          (result (compact! s given #:trigger 'pressure #:target 2000)))
     (equal? (compaction-result-shadowed result) given)))
@@ -137,7 +157,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the newest range can be compacted if a caller asks for it"
-  (let* ((s (session-with 10))
+  (let* ((m (a-meter))
+         (s (session-with 10))
          (newest (range-of 8 10))
          (result (compact! s newest #:trigger 'pressure #:target 2000)))
     (equal? (compaction-result-shadowed result) newest)))
@@ -150,7 +171,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a summary is context blocks, not a bare string"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000)))
     (context-blocks? (compaction-result-summary result))))
 
@@ -162,7 +184,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a summary carries the shared marker"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (result (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
          (marker (summary-marker (compaction-result-summary result))))
     (and (string? marker)
@@ -176,7 +199,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "replaying the record reproduces the same surface"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (_ (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
          (first-surface (session-surface s))
          (rebuilt (replay (session-entries s))))
@@ -189,7 +213,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a failed compaction leaves the surface unchanged"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (before (session-surface s))
          (failing (failing-backend))
          (result (compact! s (range-of 4 10) #:trigger 'pressure
@@ -206,7 +231,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a summary larger than its range is refused"
-  (let* ((s (session-with 20))
+  (let* ((m (a-meter))
+         (s (session-with 20))
          (before (session-surface s))
          (growing (growing-backend))
          (result (compact! s (range-of 4 10) #:trigger 'pressure
@@ -235,7 +261,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the component does not decide when to compact"
-  (let ((s (session-with 20)))
+  (let ((m (a-meter))
+         (s (session-with 20)))
     ;; No threshold is consulted: compressing twice in a row with the same range
     ;; succeeds both times, because nothing here watches pressure.
     (and (compaction-result? (compact! s (range-of 4 10) #:trigger 'pressure #:target 2000))
@@ -244,16 +271,17 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 14 — A pressure reading carries three numbers.
 ;;;
-;;; pressure.md §What a pressure reading contains: "(surface-tokens …) (window …)
+;;; pressure.md §What a pressure reading contains: "((meter-op m 'surface-tokens) …) (window …)
 ;;; (fraction …) (next-request-estimate …)"
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a pressure reading carries surface size, window and a fraction"
-  (let* ((s (session-with 50))
-         (reading (pressure s)))
-    (and (exact-integer? (pressure-surface-tokens reading))
-         (exact-positive-integer? (pressure-window reading))
-         (real? (pressure-fraction reading)))))
+  (let* ((m (a-meter))
+         (s (session-with 50))
+         (reading ((meter-op m 'pressure) s #:window 1048576)))
+    (and (exact-integer? ((meter-op m 'pressure-surface-tokens) reading))
+         (exact-positive-integer? ((meter-op m 'pressure-window) reading))
+         (real? ((meter-op m 'pressure-fraction) reading)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 15 — The fraction is derived, never stored.
@@ -263,17 +291,18 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the fraction follows the numbers it is computed from"
-  (let* ((s (session-with 50))
-         (first (pressure s))
-         (size (pressure-surface-tokens first))
-         (window (pressure-window first)))
+  (let* ((m (a-meter))
+         (s (session-with 50))
+         (first ((meter-op m 'pressure) s #:window 1048576))
+         (size ((meter-op m 'pressure-surface-tokens) first))
+         (window ((meter-op m 'pressure-window) first)))
     (session-append! s (test-reply 99))
-    (let* ((second (pressure s))
-           (ratio (/ (pressure-fraction second)
-                     (/ (pressure-surface-tokens second) window))))
+    (let* ((second ((meter-op m 'pressure) s #:window 1048576))
+           (ratio (/ ((meter-op m 'pressure-fraction) second)
+                     (/ ((meter-op m 'pressure-surface-tokens) second) window))))
       ;; The fraction is the two numbers divided, not a stored ratio: adding a
       ;; message moved the size, and the fraction moved with it.
-      (and (not (= (pressure-surface-tokens second) size))
+      (and (not (= ((meter-op m 'pressure-surface-tokens) second) size))
            (= 1000 (round (* 1000 ratio)))))))
 
 ;;; ---------------------------------------------------------------------------
@@ -284,9 +313,10 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the estimate exists before a call is made"
-  (let* ((s (session-with 10))
-         (reading (pressure s)))
-    (exact-positive-integer? (pressure-next-request-estimate reading))))
+  (let* ((m (a-meter))
+         (s (session-with 10))
+         (reading ((meter-op m 'pressure) s #:window 1048576)))
+    (exact-positive-integer? ((meter-op m 'pressure-next-request-estimate) reading))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 17 — Reported usage corrects the estimate.
@@ -296,10 +326,13 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "reported usage corrects the estimate"
-  (let* ((s (session-with 10))
-         (before (pressure-next-request-estimate (pressure s))))
-    (record-usage! s 5000)
-    (let ((after (pressure-next-request-estimate (pressure s))))
+  (let* ((m (a-meter))
+         (s (session-with 10))
+         (before ((meter-op m 'pressure-next-request-estimate)
+                  ((meter-op m 'pressure) s #:window 1048576))))
+    ((meter-op m 'record-usage!) s 5000)
+    (let ((after ((meter-op m 'pressure-next-request-estimate)
+                  ((meter-op m 'pressure) s #:window 1048576))))
       (not (= before after)))))
 
 ;;; ---------------------------------------------------------------------------
@@ -310,11 +343,12 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the estimate is a character-based approximation"
-  (let* ((s (session-with 10))
-         (reading (pressure s))
+  (let* ((m (a-meter))
+         (s (session-with 10))
+         (reading ((meter-op m 'pressure) s #:window 1048576))
          (surface-chars (surface-character-count s)))
     ;; Within a factor of four of the character count: an approximation, not a count.
-    (< (pressure-next-request-estimate reading)
+    (< ((meter-op m 'pressure-next-request-estimate) reading)
        (* 4 (max surface-chars 1)))))
 
 ;;; ---------------------------------------------------------------------------
@@ -325,8 +359,9 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the window comes from configuration, not from a constant"
-  (let* ((s (session-with 1))
-         (configured (pressure-window (pressure s #:window 123456))))
+  (let* ((m (a-meter))
+         (s (session-with 1))
+         (configured ((meter-op m 'pressure-window) ((meter-op m 'pressure) s #:window 123456))))
     (= configured 123456)))
 
 ;;; ---------------------------------------------------------------------------
@@ -337,11 +372,202 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a reading carries no recommendation"
-  (let ((fields (pressure-fields (pressure (session-with 10)))))
+  (let* ((m (a-meter))
+         (fields ((meter-op m 'pressure-fields)
+                  ((meter-op m 'pressure) (session-with 10) #:window 1048576))))
     (not (any (lambda (f) (memq f '(urgent should-compact recommend action)))
               fields))))
 
 ;;; ---------------------------------------------------------------------------
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 18 — The window is an argument, not a value this component holds.
+;;;
+;;; pressure.md §What a pressure reading contains: "The window is an argument, not a
+;;; value this component holds... The meter does not read a window out of the session
+;;; and does not supply a default for a caller that omitted it."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a reading without a window is not produced"
+  (let ((m (a-meter))
+         (s (session-with 10)))
+    (catch #t
+      (lambda () ((meter-op m 'pressure) s) #f)
+      (lambda (key . args) #t))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 19 — A window that is not a positive integer produces no reading.
+;;;
+;;; pressure.md: "Zero, a negative and a non-integer window produce no reading."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a window that is not a positive integer produces no reading"
+  (let ((m (a-meter))
+         (s (session-with 10)))
+    (every (lambda (w)
+             (catch #t
+               (lambda () ((meter-op m 'pressure) s #:window w) #f)
+               (lambda (key . args) #t)))
+           '(0 -1 1.5))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 20 — The reading carries the cost of each surface position.
+;;;
+;;; pressure.md §What a pressure reading contains: "positions | The cost of each
+;;; surface position, in order... It is what a caller needs to choose which range to
+;;; replace, and it carries no recommendation."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the reading carries the cost of each surface position, in order"
+  (let* ((m (a-meter))
+         (s (session-with 10))
+         (reading ((meter-op m 'pressure) s #:window 1048576))
+         (positions ((meter-op m 'pressure-positions) reading)))
+    (and (list? positions)
+         (= (length positions) (length (session-entries s)))
+         (every exact-positive-integer? positions)
+         ;; Measured, in surface order: appending an entry adds one position.
+         (begin
+           (session-append! s (test-reply 99))
+           (= (+ 1 (length positions))
+              (length ((meter-op m 'pressure-positions) ((meter-op m 'pressure) s #:window 1048576))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 21 — Overflow is a trigger.
+;;;
+;;; compaction.md §The call: "trigger | pressure | overflow | manual | explicit", and
+;;; "A backend may summarize differently under confirmed overflow than under ordinary
+;;; pressure."
+;;; ---------------------------------------------------------------------------
+
+(check-that "overflow is a recorded trigger"
+  (let* ((m (a-meter))
+         (s (session-with 20))
+         (result (compact! s (range-of 4 10) #:trigger 'overflow #:target 2000)))
+    (and (compaction-result? result)
+         (eq? (compaction-result-trigger result) 'overflow))))
+
+
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 22 — The meter is a component.
+;;;
+;;; assembly.md §Resolution: a module states the components it provides, and resolution
+;;; checks the name it was given appears there. assembly.md §The split: assembly turns
+;;; resolved rows into running components through `eutopia-cordis`.
+;;; ---------------------------------------------------------------------------
+
+(check-that "the meter states the component it provides, and the version it is"
+  (and (equal? (component-provides) '(eutopia-token-meter))
+       (string? (component-version))
+       (string=? (component-version) "0.1.0")))
+
+(check-that "the meter loads into a context, and a consumer reads it through the context"
+  (let* ((m (a-meter))
+         (ctx (root-context))
+         (def (component 'eutopia-token-meter '() meter-effect-body))
+         (unload (ctx-use ctx def '())))
+    (and (procedure? unload)
+         ;; What the component provides is reachable by key from the context, and it is
+         ;; the same service the module builds.
+         (let ((service (ctx-ref ctx 'eutopia-token-meter)))
+           (and service
+                (procedure? (service-ref service 'pressure))
+                (procedure? (service-ref service 'record-usage!))))
+         (begin (unload) #t))))
+
+(check-that "a second load keeps its own correction state, not the first one's"
+  (let* ((m (a-meter))
+         (root (root-context))
+         (def (component 'eutopia-token-meter '() meter-effect-body))
+         ;; Two sibling contexts, so each load is a separate instance with its own key.
+         (ctx-a (ctx-child root))
+         (ctx-b (ctx-child root))
+         (s (session-with 10))
+         (unload-a (ctx-use ctx-a def '()))
+         (unload-b (ctx-use ctx-b def '()))
+         (svc-a (ctx-ref ctx-a 'eutopia-token-meter))
+         (svc-b (ctx-ref ctx-b 'eutopia-token-meter)))
+    (and (not (eq? svc-a svc-b))
+         ;; Recording through one leaves the other's estimate uncorrected.
+         (let ((before-b ((service-ref svc-b 'correction-of) s)))
+           ((service-ref svc-a 'record-usage!) s 5000)
+           (and (= before-b ((service-ref svc-b 'correction-of) s))
+                (not (= before-b ((service-ref svc-a 'correction-of) s)))))
+         (begin (unload-a) (unload-b) #t))))
+
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 23 — The module's exported surface is the component contract and
+;;; nothing else.
+;;;
+;;; assembly.md §What a component is: "A component module exports exactly four things."
+;;; and "a consumer can work without the module being loaded by name. If it can, the
+;;; component has a second interface."
+;;; ---------------------------------------------------------------------------
+
+(define (module-export-list name)
+  "The names the module called NAME exports."
+  (let ((iface (resolve-interface name))
+        (out '()))
+    (module-for-each (lambda (sym var) (set! out (cons sym out))) iface)
+    out))
+
+(check-that "the module exports the component contract and no interface"
+  ;; Guile does not enforce module boundaries: a name inside the module is reachable
+  ;; whether or not it is exported. What the export list fixes is what a consumer may
+  ;; rely on, so that is what is checked.
+  (let ((iface (module-export-list '(eutopia token-meter))))
+    (and (memq 'component-provides iface)
+         (memq 'component-version iface)
+         (memq 'meter-effect-body iface)
+         (memq 'meter-service iface)
+         (not (memq 'pressure iface))
+         (not (memq 'record-usage! iface))
+         (not (memq 'surface-tokens iface))
+         (not (memq 'meter-make iface)))))
+
+
+(define (module-exports mod)
+  "The names MOD actually exports."
+  (let ((h (module-obarray mod)))
+    (let loop ((i 0) (acc '()))
+      (if (>= i (vector-length h))
+          acc
+          (loop (+ i 1)
+                (let ((v (vector-ref h i)))
+                  (if (and v (variable-bound? v))
+                      (let ((name (variable-name v)))
+                        (if (module-variable mod name)
+                            (if (exported? mod name) (cons name acc) acc)
+                            acc))
+                      acc)))))))
+
+
+;;; ---------------------------------------------------------------------------
+;;; The component contract, checked for every component this repository ships.
+;;;
+;;; assembly.md §What a component is: a module exports what it provides, the version it is,
+;;; its effect body and its service, plus the reader a consumer uses. An operation reached
+;;; by calling the module is a second interface.
+;;; ---------------------------------------------------------------------------
+
+(define (module-export-list name)
+  "The names the module called NAME exports."
+  (let ((iface (resolve-interface name)) (out '()))
+    (module-for-each (lambda (sym var) (set! out (cons sym out))) iface)
+    out))
+
+(define (component-contract-holds? module)
+  (let ((iface (module-export-list module)))
+    (and (if (memq 'component-provides iface) #t #f)
+         (if (memq 'component-version iface) #t #f))))
+
+(check-that "eutopia-compaction exports the component contract"
+  (component-contract-holds? '(eutopia compaction)))
+
+(check-that "eutopia-token-meter exports the component contract"
+  (component-contract-holds? '(eutopia token-meter)))
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
