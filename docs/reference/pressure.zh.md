@@ -5,12 +5,13 @@
 本文固定 `eutopia-token-meter`：它测什么、报告什么、以及它不决定什么。它不定义压缩——那在
 [压缩](compaction.md)——它也不选择何时运行一次压缩。
 
-组件的形状——一个组件模块导出什么、它的服务如何被读取、以及消费者为什么不 import 它——在核心
-仓库的[装配](../reference/assembly.zh.md)。本文只陈述这个组件的服务携带什么。
+`eutopia-token-meter` 是一个组件。它的形状——四个导出、按键读取的服务、属于实例的状态——是
+[装配](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/reference/assembly.zh.md)
+里的组件契约。
 
 #### 服务
 
-**计量器公布键 `eutopia-token-meter`。** 消费者从上下文读出它，并按名字向它索取操作。
+**计量器公布键 `eutopia-token-meter`。**
 
 | 操作 | 回答什么 |
 |:--|:--|
@@ -23,8 +24,9 @@
 | `pressure-positions` | 一个读数的 positions 字段 |
 | `pressure-fraction` | 一个读数的 fraction 字段 |
 
-**一个计量器实例拥有它自己的修正量。** 修正量由效应体创建、由服务闭包持有，所以这个组件的两次
-加载修正各自的估计。没有模块级的表：否则一个被加载两次的计量器就是同一个计量器顶着两个名字。
+**计量器的状态就是它的修正量，而修正量属于实例。** 效应体创建它们，服务持有它们，所以
+`eutopia-token-meter` 这个键在一个上下文里解析到的，与它在另一个上下文里解析到的，是两个
+计量器。
 
 #### 三个数
 

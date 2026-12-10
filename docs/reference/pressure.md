@@ -8,14 +8,13 @@ This document fixes `eutopia-token-meter`: what it measures, what it reports, an
 not decide. It does not define compaction — that is [Compaction](compaction.md) — and it does not
 choose when a compaction runs.
 
-The component's shape — what a component module exports, how its service is read, and why a
-consumer does not import it — is in [Assembly](../reference/assembly.md) in the core
-repository. This document states only what this component's service carries.
+`eutopia-token-meter` is a component. Its shape — the four exports, the service read by key,
+state owned by the instance — is the component contract in
+[Assembly](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/reference/assembly.md).
 
 ## The service
 
-**The meter publishes the key `eutopia-token-meter`.** A consumer reads it from the context
-and asks it for an operation by name.
+**The meter publishes the key `eutopia-token-meter`.**
 
 | Operation | Answers |
 |:--|:--|
@@ -28,9 +27,9 @@ and asks it for an operation by name.
 | `pressure-positions` | The positions field of a reading |
 | `pressure-fraction` | The fraction field of a reading |
 
-**A meter instance owns its corrections.** The corrections are created by the effect body and
-closed over by the service, so two loads of this component correct their own estimates. There
-is no module-level table: a meter loaded twice would otherwise be one meter wearing two names.
+**The meter's state is its corrections, and they belong to the instance.** The effect body
+creates them and the service holds them, so the `eutopia-token-meter` key resolved in one
+context and the same key resolved in another are two meters.
 
 ## Three numbers
 
