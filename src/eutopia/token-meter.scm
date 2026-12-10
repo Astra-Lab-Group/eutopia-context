@@ -12,11 +12,16 @@
 ;;; that usage corrects does not.
 
 (define-module (eutopia token-meter)
+  #:use-module (eutopia service)
   #:use-module (srfi srfi-1)
-  #:export (pressure record-usage! pressure-fields
-            pressure-surface-tokens pressure-window pressure-fraction
-            pressure-next-request-estimate
-            surface-tokens surface-chars))
+  #:use-module (ice-9 optargs)
+  #:use-module (eutopia cordis)
+  #:use-module (eutopia session)
+  ;; The component contract: what this module provides, the version it is, the effect
+  ;; body the kernel calls, and the service a consumer reads from the context. The reader
+  ;; a consumer uses is (eutopia service), stated once for every component.
+  #:export (component-provides component-version
+            meter-effect-body meter-service))
 
 ;; ---------------------------------------------------------------------------
 ;; The three numbers
@@ -27,12 +32,9 @@
 ;; factor below rather than being the same number.
 (define (surface-chars session)
   (fold (lambda (entry total)
-          (+ total (let ((p (assq 'content entry)))
-                     (if (and p (string? (cdr p))) (string-length (cdr p)) 0))))
-        0 (session-entries-of session)))
-
-(define (session-entries-of session)
-  (if (vector? session) (reverse (vector-ref session 1)) '()))
+          (+ total (let ((c (entry-content-of entry)))
+                     (if (string? c) (string-length c) 0))))
+        0 (session-entries session)))
 
 (define (surface-tokens session)
   "A measured token count for the surface.
@@ -43,22 +45,44 @@
    only worth reporting when both sides come from the same source."
   (quotient (+ (surface-chars session) 3) 4))
 
+;; pressure.md §What a pressure reading contains: "`positions` is a measurement, in
+;; surface order. It is what a caller needs to choose which range to replace, and it
+;; carries no recommendation."
+;;
+;; One number per entry, in the order the meter reads them. A position costs at least
+;; one token: an entry the model is shown costs something even when it carries no text
+;; of its own, and a zero here would make a range look free.
+(define (surface-position-tokens session)
+  "The cost of each surface position, in surface order."
+  (map (lambda (entry)
+         (let ((chars (let ((c (entry-content-of entry)))
+                        (if (string? c) (string-length c) 0))))
+           (max 1 (quotient (+ chars 3) 4))))
+       (session-entries session)))
+
 ;; ---------------------------------------------------------------------------
 ;; The reading
 ;; ---------------------------------------------------------------------------
 
-(define* (pressure session #:key (window #f))
+(define* (pressure session #:key window meter)
   "Report what the next request will carry, and what the model accepts.
 
-   The fraction is recomputed on every read and never stored: a stored ratio
-   goes stale the moment either side changes. The reading says nothing about
-   what to do — whether 0.71 is urgent is a policy question."
+   WINDOW is an argument and not a value this component holds: a model's limit is
+   deployment data, the caller states it, and no reading is produced without one.
+   The fraction is recomputed on every read and never stored: a stored ratio goes
+   stale the moment either side changes. The reading says nothing about what to do
+   — whether 0.71 is urgent is a policy question.
+
+   A zero, a negative and a non-integer window produce no reading; this reports
+   one of those rather than measuring against a limit that is not there."
+  (unless (and (exact-integer? window) (positive? window))
+    (error "token-meter: the window is a positive integer" window))
   (let* ((size (surface-tokens session))
-         (limit (or window (default-window session)))
+         (limit window)
          ;; Usage recorded since the last estimate corrects it, and the correction
          ;; is applied here rather than stored, so the same reading answers the
          ;; same way however often it is asked.
-         (correction (correction-of session))
+         (correction (correction-of session meter))
          ;; `round' on an inexact product returns an inexact number, and a token
          ;; count is an exact integer: 104/100 keeps the arithmetic exact.
          (estimate (max 0 (+ (quotient (+ (* 104 size) 50) 100) correction))))
@@ -66,39 +90,39 @@
           (cons 'surface-tokens size)
           (cons 'window limit)
           (cons 'fraction (if (zero? limit) 0.0 (/ size limit)))
+          (cons 'positions (surface-position-tokens session))
           (cons 'next-request-estimate (max 1 estimate)))))
 
-(define *default-window* 200000)
+;; The corrections a meter instance holds, keyed by session.
+;;
+;; A meter is a value, not a module-level table. Two instances in two contexts must
+;; correct their own estimates; a shared table would make loading this component twice
+;; the same as loading it once, which is the thing componentising removes.
+(define (meter-make)
+  "A meter's own correction table."
+  (make-hash-table))
 
-(define (default-window session)
-  "The window from the deployment's configuration.
-
-   A model's limit is a fact about the provider, and a constant in code would be
-   wrong for the next model — but a session with no configuration still has to
-   answer, and the default is what it answers with."
-  (if (and (vector? session) (> (vector-length session) 2))
-      (let ((cfg (vector-ref session 2)))
-        (if (and cfg (number? cfg)) cfg *default-window*))
-      *default-window*))
-
-(define *corrections* (make-hash-table))
-
-(define (correction-of session)
+;; A reading is a function of the session and a meter. No meter means no recorded
+;; corrections, which is a stated answer rather than a hidden default: the estimate is
+;; then uncorrected, exactly as it is before the first call reports.
+(define (correction-of session meter)
   "What reported usage has told this session about its own estimate."
-  (or (hash-ref *corrections* session #f) 0))
+  (if meter (or (hash-ref meter session #f) 0) 0))
 
-(define* (record-usage! session actual #:key (session-key #f))
+(define* (record-usage! session actual #:key (session-key #f) meter)
   "Record what a completed call actually used.
 
    Every completed call reports what it actually used, and that corrects the
    estimate. An estimate that drifted and was never corrected would decide a
    compaction at the wrong moment and keep doing so."
+  (unless meter
+    (error "token-meter: record-usage! needs the meter that owns the correction"))
   (let* ((size (surface-tokens session))
-         (previous (correction-of session))
+         (previous (correction-of session meter))
          ;; The reported figure and the estimate differ; the difference is what
          ;; the next estimate should stop guessing about.
          (now (+ previous (- actual (* 1.04 size)))))
-    (hash-set! *corrections* session now)
+    (hash-set! meter session now)
     now))
 
 (define (reading-field reading key)
@@ -108,6 +132,7 @@
 (define (pressure-surface-tokens r) (reading-field r 'surface-tokens))
 (define (pressure-window r) (reading-field r 'window))
 (define (pressure-fraction r) (reading-field r 'fraction))
+(define (pressure-positions r) (reading-field r 'positions))
 (define (pressure-next-request-estimate r) (reading-field r 'next-request-estimate))
 
 (define (pressure-fields reading)
@@ -116,3 +141,46 @@
    compact', `recommend' and `action' are not among them."
   ;; The reading's head is the tag `pressure', not a field.
   (map car (cdr reading)))
+
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides)
+  "The components this module provides. assembly.md §Resolution: a module states what
+   it provides, and resolution checks the name it was given appears here."
+  '(eutopia-token-meter))
+
+(define (component-version)
+  "The version this module is."
+  "0.1.0")
+
+(define (meter-service meter)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'pressure
+              (lambda* (session #:key window)
+                (pressure session #:window window #:meter meter)))
+        (cons 'record-usage!
+              (lambda* (session actual #:key (session-key #f))
+                (record-usage! session actual #:session-key session-key #:meter meter)))
+        (cons 'correction-of (lambda (session) (correction-of session meter)))
+        (cons 'surface-tokens surface-tokens)
+        (cons 'surface-chars surface-chars)
+        (cons 'surface-position-tokens surface-position-tokens)
+        (cons 'pressure-fields pressure-fields)
+        (cons 'pressure-surface-tokens pressure-surface-tokens)
+        (cons 'pressure-window pressure-window)
+        (cons 'pressure-positions pressure-positions)
+        (cons 'pressure-fraction pressure-fraction)
+        (cons 'pressure-next-request-estimate pressure-next-request-estimate)))
+
+(define (meter-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`.
+
+   The meter is created here, in the effect, and provided under the component's key. It
+   lives in the provision rather than in a module-level variable, so two loads are two
+   meters: the second load must not correct the first one's estimate."
+  (let ((meter (meter-make)))
+    (ctx-provide ctx 'eutopia-token-meter (meter-service meter))))

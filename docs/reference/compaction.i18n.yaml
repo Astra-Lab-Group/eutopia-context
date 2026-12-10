@@ -4,29 +4,32 @@
 # section, for a reader. Re-record with:
 #   python3 scripts/verify-pairing.py --write
 /1:  # Compaction
-  en: 3b83522b08fe3a07
-  zh: e3b0c44298fc1c14
-/2/2:  # Compaction › Scope
+  en: a1cc588cc81fdcb4
+  zh: 4e85809b2684456b
+/2/2:  # Compaction › The service
+  en: e0780d829a88d4f8
+  zh: 025cb8da1bcfbaea
+/3/3:  # Compaction › Scope
   en: d1f550279631e54d
   zh: 0ac3cebf7d338814
-/3/3:  # Compaction › What compaction does
-  en: 5b14841b81591dc3
-  zh: 44650881c5391343
-/4/4:  # Compaction › The call
-  en: d3d4ca88d9b1dac5
-  zh: c034f8356edf4d9c
-/5/5:  # Compaction › What a backend must produce
+/4/4:  # Compaction › What compaction does
+  en: d078f6708ee8fbe3
+  zh: 54faea982137d34e
+/5/5:  # Compaction › The call
+  en: ab4a99630f2a1524
+  zh: 51287596c642542c
+/6/6:  # Compaction › What a backend must produce
   en: 5f45ff4c50ae7466
   zh: 56906127bd973c5b
-/6/6:  # Compaction › Failure
+/7/7:  # Compaction › Failure
   en: 830704b1516a9e1b
   zh: 6c604db6e133500f
-/7/7:  # Compaction › The three declarations
+/8/8:  # Compaction › The three declarations
   en: 8346e055041ba42e
   zh: 314d975f9bc3ef58
-/8/8:  # Compaction › What this component does not do
+/9/9:  # Compaction › What this component does not do
   en: cedbbb1045eef437
   zh: bd0741dec5cc637e
-/9/9:  # Compaction › What this component guarantees
+/10/10:  # Compaction › What this component guarantees
   en: 47dd9993ee65c7f4
   zh: 3ff004950175d374

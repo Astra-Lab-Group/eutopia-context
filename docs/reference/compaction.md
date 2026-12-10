@@ -2,6 +2,21 @@
 
 English | [中文](compaction.zh.md)
 
+`eutopia-compaction` is a component. Its shape — the four exports, the service read by key,
+state owned by the instance — is the component contract in the core repository, under
+Assembly, §What a component is.
+
+## The service
+
+**The component publishes the key `eutopia-compaction`.**
+
+| Operation | Answers |
+|:--|:--|
+| `compact!` | Replaces a surface range with a summary |
+| `replay` | Applies the record again, so the same surface follows from it |
+
+**Compaction holds no instance state: the record is the caller's, and the rule is the same for every load.**
+
 ## Scope
 
 This document fixes `eutopia-compaction`: the operation a backend performs, the record and result
@@ -23,9 +38,16 @@ sequenceDiagram
     C->>K: compact this range, because <trigger>
     K->>B: summarize these messages
     B-->>K: a summary
-    K->>S: append compact entry (summary, covered range)
+    K->>S: append summary entry
+    K->>S: append compact entry (covered range)
     S-->>K: the surface now shows the summary in place of the range
 ```
+
+**The summary is an entry of its own, and the compact entry is the bookkeeping that says
+which positions it replaced.** Session defines both: `session.md` lists the summary as an
+input to the projection, so a summary that lived only inside the compact entry would be
+a message nothing could show. The compact entry carries the range, and the projection
+reads that to know what not to show.
 
 **The record keeps every message; the surface stops showing the range.** A caller that inspects
 the record afterwards finds the originals.
@@ -36,7 +58,7 @@ the record afterwards finds the originals.
 (compaction-compact
   (session s)
   (range '(start . end))     ; surface positions
-  (trigger 'pressure)        ; pressure | manual | explicit
+  (trigger 'pressure)        ; pressure | overflow | manual | explicit
   (target 20000))            ; the summary's budget, in tokens
 ;; =>
 (compaction-result
@@ -50,6 +72,13 @@ the record afterwards finds the originals.
 | `range` | The surface positions to replace |
 | `trigger` | Why this call happened — recorded, not interpreted |
 | `target` | The size the summary should aim for |
+
+| Trigger | Meaning |
+|:--|:--|
+| `pressure` | The projection reached the compaction threshold |
+| `overflow` | The provider refused a request for exceeding the context window |
+| `manual` | A person asked for it |
+| `explicit` | A caller named the range and asked for it |
 
 **The trigger is recorded and not acted on.** A backend may summarize differently under
 confirmed overflow than under ordinary pressure, and that choice is the backend's. What the
