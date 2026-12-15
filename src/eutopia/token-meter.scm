@@ -21,7 +21,7 @@
   ;; body the kernel calls, and the service a consumer reads from the context. The reader
   ;; a consumer uses is (eutopia service), stated once for every component.
   #:export (component-provides component-version
-            meter-effect-body meter-service))
+            token-meter-effect-body meter-service))
 
 ;; ---------------------------------------------------------------------------
 ;; The three numbers
@@ -176,7 +176,7 @@
         (cons 'pressure-fraction pressure-fraction)
         (cons 'pressure-next-request-estimate pressure-next-request-estimate)))
 
-(define (meter-effect-body ctx config)
+(define (token-meter-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`.
 
    The meter is created here, in the effect, and provided under the component's key. It

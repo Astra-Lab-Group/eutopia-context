@@ -63,7 +63,7 @@
 (define (grow-surface)
   (let ((tools (list grow-tool)))
     (tools-of
-     (lambda (agent-entry) tools)
+     (lambda (agent-entry signal) tools)
      (lambda (declarations) declarations)
      (lambda (calls record)
        (map (lambda (call) (run-call call tools)) calls)))))
@@ -105,7 +105,7 @@
          (compaction (compaction-of
                       (begin
                         (ctx-use meter-ctx
-                                 (component 'eutopia-token-meter '() meter-effect-body)
+                                 (component 'eutopia-token-meter '() token-meter-effect-body)
                                  '())
                         (let ((svc (ctx-ref meter-ctx 'eutopia-token-meter)))
                           ;; `measure` is (record window) => reading; the service's
