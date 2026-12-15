@@ -178,7 +178,7 @@
 
 (define (component-version)
   "The version this module is."
-  "0.1.0")
+  "0.1.1")
 
 (define (meter-service meter)
   "What a consumer of this component may call."

@@ -460,7 +460,7 @@
 (check-that "the meter states the component it provides, and the version it is"
   (and (equal? (component-provides) '(eutopia-token-meter))
        (string? (component-version))
-       (string=? (component-version) "0.1.0")))
+       (string=? (component-version) "0.1.1")))
 
 (check-that "the meter loads into a context, and a consumer reads it through the context"
   (let* ((m (a-meter))

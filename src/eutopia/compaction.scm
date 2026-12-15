@@ -285,7 +285,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-compaction))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (compaction-service)
   "What a consumer of this component may call."
