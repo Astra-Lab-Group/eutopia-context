@@ -54,11 +54,19 @@
                     (cons 'execute (lambda (args) grow-result)))))
 
 (define (run-call call tools)
-  "The tool call and the report its tool produced, in the shape the loop settles."
-  (let* ((name (assq-ref call 'name))
+  "The tool call and the report its tool produced, in the shape the loop settles.
+
+   CALL is the call form the loop hands a surface: `(call (id …) (name …) (arguments …))`."
+  (let* ((fields (cdr call))
+         (name (let ((p (assq 'name fields))) (and p (cadr p))))
          (declared (assoc name tools))
-         (execute (assq-ref (cdr declared) 'execute)))
-    (cons call (list (cons 'report (execute (assq-ref call 'arguments)))))))
+         (execute (let ((p (assq 'execute (cdr declared)))) (and p (cdr p))))
+         (arguments (let ((p (assq 'arguments fields))) (and p (cadr p)))))
+    ;; The settled call carries a result whose content is the tool's report: that is the
+    ;; shape registry.md §The result fixes, and the shape the loop's call-report reads.
+    (let ((report (execute arguments)))
+      (cons call (list (cons 'result (list (cons 'status 'ok)
+                                           (cons 'content report))))))))
 
 (define (grow-surface)
   (let ((tools (list grow-tool)))

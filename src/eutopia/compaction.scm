@@ -144,9 +144,26 @@
   (let ((start (car range)) (end (cdr range)))
     (iota (+ 1 (- end start)) start)))
 
+;; A record entry's content is a value: a task is text, a reply carries text and its tool
+;; calls, a tool result carries its id, name and text. Measuring only a bare string would
+;; read every structured entry as empty, and a summary would then always look larger than the
+;; range it replaces — compaction would fail on every real transcript.
+(define (content-chars content)
+  "How many characters CONTENT would put on the surface."
+  (cond
+   ((not content) 0)
+   ((string? content) (string-length content))
+   ((and (list? content) (every pair? content))
+    (fold + 0 (map (lambda (pair)
+                     (content-chars (if (pair? (cdr pair)) (cadr pair) (cdr pair))))
+                   content)))
+   ((list? content) (fold + 0 (map content-chars content)))
+   ((symbol? content) (string-length (symbol->string content)))
+   ((number? content) (string-length (number->string content)))
+   (else 0)))
+
 (define (entry-chars entry)
-  (let ((c (entry-content-of entry)))
-    (if (string? c) (string-length c) 0)))
+  (content-chars (entry-content-of entry)))
 
 (define (make-result status . args)
   (list 'compaction-result

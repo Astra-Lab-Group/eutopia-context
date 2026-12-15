@@ -30,10 +30,35 @@
 ;; A surface's size in characters. This is the measurement the estimate starts
 ;; from; the estimate itself is a token count, and the two are related by the
 ;; factor below rather than being the same number.
+;; pressure.md §Estimation: "The estimate is a character-based approximation, corrected by
+;; usage." A record entry's content is a value: a task is text, a reply carries text and its
+;; tool calls, a tool result carries its id, name and text. Counting only a bare string would
+;; read every structured entry as empty and make a surface of any size look like a fraction
+;; of zero — so a content value is measured by what it would be rendered as.
+(define (content-chars content)
+  "How many characters CONTENT would put on the surface.
+
+   A string is its length; a block list is its blocks' text; an association list (a reply's
+   text and calls, a tool result's fields) is the printable size of its text values. A
+   rendered form is the honest upper bound: the model is sent something for every one of
+   them, and a surface measured as empty is a compaction that never fires."
+  (cond
+   ((not content) 0)
+   ((string? content) (string-length content))
+   ((and (list? content) (every pair? content))
+    ;; an alist: sum the characters of its values
+    (fold + 0 (map (lambda (pair)
+                     (content-chars (if (pair? (cdr pair)) (cadr pair) (cdr pair))))
+                   content)))
+   ((list? content)
+    (fold + 0 (map content-chars content)))
+   ((symbol? content) (string-length (symbol->string content)))
+   ((number? content) (string-length (number->string content)))
+   (else 0)))
+
 (define (surface-chars session)
   (fold (lambda (entry total)
-          (+ total (let ((c (entry-content-of entry)))
-                     (if (string? c) (string-length c) 0))))
+          (+ total (content-chars (entry-content-of entry))))
         0 (session-entries session)))
 
 (define (surface-tokens session)
@@ -55,8 +80,7 @@
 (define (surface-position-tokens session)
   "The cost of each surface position, in surface order."
   (map (lambda (entry)
-         (let ((chars (let ((c (entry-content-of entry)))
-                        (if (string? c) (string-length c) 0))))
+         (let ((chars (content-chars (entry-content-of entry))))
            (max 1 (quotient (+ chars 3) 4))))
        (session-entries session)))
 
