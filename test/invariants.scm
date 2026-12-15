@@ -41,7 +41,7 @@
 (define (a-meter)
   "A loaded meter, and the operations a consumer reads from it."
   (let* ((ctx (root-context))
-         (def (component 'eutopia-token-meter '() meter-effect-body)))
+         (def (component 'eutopia-token-meter '() token-meter-effect-body)))
     (ctx-use ctx def '())
     (ctx-ref ctx 'eutopia-token-meter)))
 
@@ -465,7 +465,7 @@
 (check-that "the meter loads into a context, and a consumer reads it through the context"
   (let* ((m (a-meter))
          (ctx (root-context))
-         (def (component 'eutopia-token-meter '() meter-effect-body))
+         (def (component 'eutopia-token-meter '() token-meter-effect-body))
          (unload (ctx-use ctx def '())))
     (and (procedure? unload)
          ;; What the component provides is reachable by key from the context, and it is
@@ -479,7 +479,7 @@
 (check-that "a second load keeps its own correction state, not the first one's"
   (let* ((m (a-meter))
          (root (root-context))
-         (def (component 'eutopia-token-meter '() meter-effect-body))
+         (def (component 'eutopia-token-meter '() token-meter-effect-body))
          ;; Two sibling contexts, so each load is a separate instance with its own key.
          (ctx-a (ctx-child root))
          (ctx-b (ctx-child root))
@@ -520,7 +520,7 @@
   (let ((iface (module-export-list '(eutopia token-meter))))
     (and (memq 'component-provides iface)
          (memq 'component-version iface)
-         (memq 'meter-effect-body iface)
+         (memq 'token-meter-effect-body iface)
          (memq 'meter-service iface)
          (not (memq 'pressure iface))
          (not (memq 'record-usage! iface))
