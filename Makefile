@@ -4,18 +4,19 @@
 
 SHELL := bash
 
-.PHONY: check docs contract compile invariants site clean
+.PHONY: check docs contract compile invariants site clean test
 
 # The documents themselves: they hold together, and they say what the
 # architecture says about this repository. Nothing here needs an implementation.
 docs: pairing contracts
+test: compile contract acceptance
 
 # The contracts as executable assertions, against the implementation. This is a
 # different question from whether the documents are sound, and it cannot be
 # answered until there is something to run it against.
 contract: invariants
 
-check: docs compile contract acceptance
+check: docs test
 
 # Every source file compiles, and the compiler's warnings are the check. A
 # hand-run load reports only that something failed; `guild compile' names the
