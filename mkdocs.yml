@@ -1,5 +1,6 @@
 site_name: eutopia-context
 site_description: Keeping a conversation inside the window — pressure measurement and compaction.
+site_url: https://astra-lab-group.github.io/eutopia-context/
 repo_url: https://github.com/Astra-Lab-Group/eutopia-context
 
 theme:
